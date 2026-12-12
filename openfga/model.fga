@@ -29,7 +29,7 @@ type document
     define owner: [user]
     define viewer: [user, agent] or owner or viewer from parent
     define can_view: viewer
-    define can_delete: viewer
+    define can_delete: owner
 
 type report
   relations

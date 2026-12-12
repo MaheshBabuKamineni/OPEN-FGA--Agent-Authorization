@@ -200,13 +200,11 @@ docker compose run --rm fga model test --tests tests.fga.yaml
 
 ![Policy test output](docs/screenshots/06-policy-tests.png)
 
-**Why does one test fail?** This is on purpose. It is the "failing change" demo from Part 10 of the guide: a developer "simplified" deletion in `model.fga` to `define can_delete: viewer`, and the tests caught that anyone who can *view* a document could now *delete* it. The fix is to restore:
+**Expected:** all tests pass (5/5 tests, 17/17 checks).
 
-```
-define can_delete: owner
-```
+**Try breaking it on purpose.** This is the "failing change" demo from Part 10 of the guide. In `model.fga`, change `define can_delete: owner` to `define can_delete: viewer` and run the tests again. One check fails, because anyone who can *view* a document could now *delete* it. Change it back to `owner` and the tests pass again. This is how tests protect you from accidental permission changes.
 
-Run the tests again and all checks pass. This is how tests protect you from accidental permission changes.
+> The F2 facts (reports, workspace, dashboard) are loaded the same way as Step 6, **after** the full model is written (Step 5): `docker compose run --rm fga tuple write --file tuples-f2.yaml`. If you load them against an older model, OpenFGA rejects them with `type 'report' not found`.
 
 ---
 
