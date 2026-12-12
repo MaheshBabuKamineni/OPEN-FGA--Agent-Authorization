@@ -208,6 +208,79 @@ docker compose run --rm fga model test --tests tests.fga.yaml
 
 ---
 
+## Finding F2: Maker-checker, and admins without customer data
+
+**The problem.** Two things were wrong in the old app:
+1. **Investigators could approve their own Suspicious Activity Reports (SARs).** The same person wrote and signed off the report.
+2. **Admins could read customer data.** Being the platform administrator also opened every customer file.
+
+**The principles.**
+
+| Principle | In plain words |
+|---|---|
+| **Separation of duties (maker-checker)** | The person who *makes* something cannot be the one who *checks* (approves) it. |
+| **Admin access is not data access** | Running the platform does not mean you may read customers' private data. Those are separate permissions. |
+
+### How the model fixes it
+
+Both rules are written in [`openfga/model.fga`](openfga/model.fga):
+
+```fga
+type report
+  relations
+    define parent: [case]
+    define preparer: [user]
+    define reviewer: [user, group#member]
+    define viewer: [user] or preparer or reviewer or viewer from parent
+    define can_view: viewer
+    define can_approve: reviewer but not preparer     # <- maker-checker
+
+type dashboard
+  relations
+    define workspace: [workspace]
+    define viewer: [user] or admin from workspace      # admins get the dashboard...
+    define can_view: viewer
+```
+
+- **`reviewer but not preparer`** means: you can approve a report only if you are a reviewer *and* you did not prepare it. Even if someone were somehow added as a reviewer of their own report, the answer is still no.
+- **The admin's power stops at the dashboard.** `type document` never mentions workspaces or admins, so being a workspace admin gives **no** path to any customer document. OpenFGA's default-deny does the rest.
+
+### The facts that set it up
+
+[`openfga/tuples-f2.yaml`](openfga/tuples-f2.yaml) says: Sudhanshu is admin of the `nexabank` workspace; each SAR belongs to a case; Rahul prepared `sar-1042` and Amit prepared `sar-2077`; the **AI-Reviewers** group (Neha's team) reviews both.
+
+Load the full model first (Step 5), then the facts:
+
+```
+docker compose run --rm fga tuple write --file tuples-f2.yaml
+```
+
+### Prove it
+
+```
+docker compose run --rm fga query check user:rahul can_view report:sar-1042
+docker compose run --rm fga query check user:rahul can_approve report:sar-1042
+docker compose run --rm fga query check user:sudhanshu can_view dashboard:admin
+docker compose run --rm fga query check user:sudhanshu can_view document:kyc-101
+```
+
+![Maker-checker and admin checks](docs/screenshots/10-maker-checker-admin.png)
+
+| Question | Answer | Why |
+|---|---|---|
+| Can Rahul **view** his own SAR? | Yes | He prepared it, and preparers can read their own report. |
+| Can Rahul **approve** his own SAR? | **No** | He is the maker, so he cannot be the checker. |
+| Can Sudhanshu (admin) open the admin dashboard? | Yes | Workspace admins get the dashboard. |
+| Can Sudhanshu read a customer's KYC file? | **No** | Admin access is not data access. |
+
+**Who *can* approve?** Neha, because she is a reviewer (via AI-Reviewers) and did not prepare the report. This needs her group membership in OpenFGA, which comes from Keycloak when `FGA_SYNC_KEYCLOAK_GROUPS=true` and she logs in. The policy tests add that membership themselves and assert `neha can_approve sar-1042 = true`:
+
+```
+docker compose run --rm fga model test --tests tests.fga.yaml
+```
+
+---
+
 ## Reset
 
 ```
