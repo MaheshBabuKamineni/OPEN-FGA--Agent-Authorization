@@ -281,6 +281,57 @@ docker compose run --rm fga model test --tests tests.fga.yaml
 
 ---
 
+## Finding F4: The AI agent must not show people content they are not allowed to see
+
+**The problem (the "confused deputy").** The AI Fraud Copilot is allowed to read customer files for the AI-Team's cases. So when **Neha** (a compliance reviewer, who is **not** allowed to see `kyc-101`) asked the Copilot in the chat about that file, the app only checked *"is the Copilot allowed?"*, and the answer was yes. The Copilot then showed Neha the content. The agent had more access than the person using it, and it lent that access to her.
+
+**The principle.** An AI agent acting for a person may never give that person more than they could see themselves. In plain words: **the agent does not show all content to all users.** It shows each person only what that person is allowed to see.
+
+### The fix: check the person as well as the agent
+
+When an agent acts on someone's behalf, the app now asks OpenFGA **two** questions and both must be "yes":
+
+1. Is the **agent** allowed? (`agent:orchestrator can_view document:kyc-101`)
+2. Is the **person** allowed? (`user:neha can_view document:kyc-101`)
+
+Turn it on in `.env`, then reload the app:
+
+```
+FGA_ON_BEHALF_OF=true
+```
+
+```
+docker compose up -d
+```
+
+(In `app/server.py` this is the line that returns `[agent, user]` instead of just `[agent]`.)
+
+### Prove it
+
+```
+docker compose run --rm fga query check user:neha can_view document:kyc-101
+docker compose run --rm fga query check agent:orchestrator can_view document:kyc-101
+docker compose run --rm fga query check user:rahul can_view document:kyc-101
+```
+
+![Confused deputy checks](docs/screenshots/11-confused-deputy.png)
+
+| Who asks the Copilot | Agent allowed? | Person allowed? | Result |
+|---|---|---|---|
+| **Neha** asks about `kyc-101` | Yes | **No** | **Refused**, because the person is not allowed |
+| **Rahul** asks about `kyc-101` | Yes | Yes | Shown, because both are allowed |
+
+### See it in the app
+
+1. Sign in at http://localhost:8000 as `neha` (password `password`) and ask the Copilot for the content of `kyc-101`. It is **refused**.
+2. Sign out and sign in as `rahul`, and ask the same question. The Copilot answers.
+
+Before this setting was on, step 1 wrongly succeeded. The same rule protects the payment tool: the Copilot cannot move money for someone who is not allowed to.
+
+> Neha's and Rahul's team memberships come from Keycloak, so `FGA_SYNC_KEYCLOAK_GROUPS=true` must be on and the user must have logged in at least once.
+
+---
+
 ## Reset
 
 ```
